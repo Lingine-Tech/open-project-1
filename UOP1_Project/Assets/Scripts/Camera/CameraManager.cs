@@ -1,6 +1,6 @@
 ﻿using System;
 using UnityEngine;
-using Cinemachine;
+using Unity.Cinemachine;
 using System.Collections;
 
 public class CameraManager : MonoBehaviour

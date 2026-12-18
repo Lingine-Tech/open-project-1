@@ -16,7 +16,7 @@ namespace UOP1.EditorTools.Replacer
 
 		private class ViewState : ScriptableObject
 		{
-			public TreeViewState treeViewState = new TreeViewState();
+			public TreeViewState<EntityId> treeViewState = new TreeViewState<EntityId>();
 		}
 
 		private static ReplacePrefabSearchPopup window;
@@ -26,8 +26,8 @@ namespace UOP1.EditorTools.Replacer
 		private static string assetPath => Path.Combine(dataPath.Remove(dataPath.Length - 7, 7), "Library", "ReplacePrefabTreeState.asset");
 
 		private bool hasSelection => tree.state.selectedIDs.Count > 0;
-		private int selectedId => tree.state.selectedIDs[0];
-		private GameObject instance => EditorUtility.InstanceIDToObject(selectedId) as GameObject;
+		private EntityId selectedId => tree.state.selectedIDs[0];
+		private GameObject instance => EditorUtility.EntityIdToObject(selectedId) as GameObject;
 
 		private SearchField searchField;
 		private PrefabSelectionTreeView tree;

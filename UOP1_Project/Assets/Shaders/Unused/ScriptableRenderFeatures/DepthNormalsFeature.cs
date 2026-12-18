@@ -7,107 +7,61 @@
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
-using UnityEngine.Profiling;
+using UnityEngine.Rendering.RenderGraphModule;
+using UnityEngine.Experimental.Rendering;
 
 public class DepthNormalsFeature : ScriptableRendererFeature
 {
     class DepthNormalsPass : ScriptableRenderPass
     {
-        int kDepthBufferBits = 32;
-        private RenderTargetHandle depthAttachmentHandle { get; set; }
-        internal RenderTextureDescriptor descriptor { get; private set; }
-
-        private Material depthNormalsMaterial = null;
-        private FilteringSettings m_FilteringSettings;
-        string m_ProfilerTag = "DepthNormals Prepass";
-        ShaderTagId m_ShaderTagId = new ShaderTagId("DepthOnly");
-
-        public DepthNormalsPass(RenderQueueRange renderQueueRange, LayerMask layerMask, Material material)
+        class PassData
         {
-            m_FilteringSettings = new FilteringSettings(renderQueueRange, layerMask);
-            depthNormalsMaterial = material;
+            public RendererListHandle renderers;
         }
 
-        public void Setup(RenderTextureDescriptor baseDescriptor, RenderTargetHandle depthAttachmentHandle)
+        public Material material;
+
+        public override void RecordRenderGraph(RenderGraph graph, ContextContainer frameData)
         {
-            this.depthAttachmentHandle = depthAttachmentHandle;
-            baseDescriptor.colorFormat = RenderTextureFormat.ARGB32;
-            baseDescriptor.depthBufferBits = kDepthBufferBits;
-            descriptor = baseDescriptor;
-        }
+            var rendering = frameData.Get<UniversalRenderingData>();
+            var camera = frameData.Get<UniversalCameraData>();
+            var lights = frameData.Get<UniversalLightData>();
+            var drawing = RenderingUtils.CreateDrawingSettings(new ShaderTagId("DepthOnly"), rendering,
+                camera, lights, camera.defaultOpaqueSortFlags);
+            drawing.overrideMaterial = material;
+            drawing.perObjectData = PerObjectData.None;
+            var filtering = new FilteringSettings(RenderQueueRange.opaque);
+            var renderers = graph.CreateRendererList(new RendererListParams(rendering.cullResults, drawing, filtering));
 
-        // This method is called before executing the render pass.
-        // It can be used to configure render targets and their clear state. Also to create temporary render target textures.
-        // When empty this render pass will render to the active camera render target.
-        // You should never call CommandBuffer.SetRenderTarget. Instead call <c>ConfigureTarget</c> and <c>ConfigureClear</c>.
-        // The render pipeline will ensure target setup and clearing happens in an performance manner.
-        public override void Configure(CommandBuffer cmd, RenderTextureDescriptor cameraTextureDescriptor)
-        {
-            cmd.GetTemporaryRT(depthAttachmentHandle.id, descriptor, FilterMode.Point);
-            ConfigureTarget(depthAttachmentHandle.Identifier());
-            ConfigureClear(ClearFlag.All, Color.black);
-        }
+            var descriptor = camera.cameraTargetDescriptor;
+            descriptor.msaaSamples = 1;
+            descriptor.depthStencilFormat = GraphicsFormat.None;
+            descriptor.colorFormat = RenderTextureFormat.ARGB32;
+            var color = UniversalRenderer.CreateRenderGraphTexture(graph, descriptor, "_CameraDepthNormalsTexture", true);
+            descriptor.graphicsFormat = GraphicsFormat.None;
+            descriptor.depthBufferBits = 32;
+            var depth = UniversalRenderer.CreateRenderGraphTexture(graph, descriptor, "DepthNormalsDepth", true);
 
-        // Here you can implement the rendering logic.
-        // Use <c>ScriptableRenderContext</c> to issue drawing commands or execute command buffers
-        // https://docs.unity3d.com/ScriptReference/Rendering.ScriptableRenderContext.html
-        // You don't have to call ScriptableRenderContext.submit, the render pipeline will call it at specific points in the pipeline.
-        public override void Execute(ScriptableRenderContext context, ref RenderingData renderingData)
-        {
-            CommandBuffer cmd = CommandBufferPool.Get(m_ProfilerTag);
-			
-            using (new ProfilingScope(cmd, new ProfilingSampler(m_ProfilerTag)))
-            {
-                context.ExecuteCommandBuffer(cmd);
-                cmd.Clear();
-
-                var sortFlags = renderingData.cameraData.defaultOpaqueSortFlags;
-                var drawSettings = CreateDrawingSettings(m_ShaderTagId, ref renderingData, sortFlags);
-                drawSettings.perObjectData = PerObjectData.None;
-
-
-                drawSettings.overrideMaterial = depthNormalsMaterial;
-
-
-                context.DrawRenderers(renderingData.cullResults, ref drawSettings,
-                    ref m_FilteringSettings);
-
-                cmd.SetGlobalTexture("_CameraDepthNormalsTexture", depthAttachmentHandle.id);
-            }
-
-            context.ExecuteCommandBuffer(cmd);
-            CommandBufferPool.Release(cmd);
-        }
-
-        /// Cleanup any allocated resources that were created during the execution of this render pass.
-        public override void FrameCleanup(CommandBuffer cmd)
-        {
-            if (depthAttachmentHandle != RenderTargetHandle.CameraTarget)
-            {
-                cmd.ReleaseTemporaryRT(depthAttachmentHandle.id);
-                depthAttachmentHandle = RenderTargetHandle.CameraTarget;
-            }
+            using var builder = graph.AddRasterRenderPass<PassData>("DepthNormals Prepass", out var data);
+            data.renderers = renderers;
+            builder.UseRendererList(renderers);
+            builder.SetRenderAttachment(color, 0);
+            builder.SetRenderAttachmentDepth(depth);
+            builder.SetGlobalTextureAfterPass(color, Shader.PropertyToID("_CameraDepthNormalsTexture"));
+            builder.SetRenderFunc((PassData pass, RasterGraphContext context) => context.cmd.DrawRendererList(pass.renderers));
         }
     }
 
-    DepthNormalsPass depthNormalsPass;
-    RenderTargetHandle depthNormalsTexture;
-    Material depthNormalsMaterial;
+    DepthNormalsPass pass;
 
     public override void Create()
     {
-        depthNormalsMaterial = CoreUtils.CreateEngineMaterial("Hidden/Internal-DepthNormalsTexture");
-        depthNormalsPass = new DepthNormalsPass(RenderQueueRange.opaque, -1, depthNormalsMaterial);
-        depthNormalsPass.renderPassEvent = RenderPassEvent.AfterRenderingPrePasses;
-        depthNormalsTexture.Init("_CameraDepthNormalsTexture");
+        pass ??= new DepthNormalsPass { renderPassEvent = RenderPassEvent.AfterRenderingPrePasses };
+        if (pass.material == null)
+            pass.material = CoreUtils.CreateEngineMaterial("Hidden/Internal-DepthNormalsTexture");
     }
 
-    // Here you can inject one or multiple render passes in the renderer.
-    // This method is called when setting up the renderer once per-camera.
-    public override void AddRenderPasses(ScriptableRenderer renderer, ref RenderingData renderingData)
-    {
-        depthNormalsPass.Setup(renderingData.cameraData.cameraTargetDescriptor, depthNormalsTexture);
-        renderer.EnqueuePass(depthNormalsPass);
-    }
+    protected override void Dispose(bool disposing) => CoreUtils.Destroy(pass?.material);
+
+    public override void AddRenderPasses(ScriptableRenderer renderer, ref RenderingData renderingData) => renderer.EnqueuePass(pass);
 }
-

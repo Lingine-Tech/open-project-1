@@ -10,7 +10,7 @@ internal class ScriptTemplates
 
 	[MenuItem("Assets/Create/State Machines/Action Script", false, 0)]
 	public static void CreateActionScript() =>
-		ProjectWindowUtil.StartNameEditingIfProjectWindowExists(0,
+		ProjectWindowUtil.StartNameEditingIfProjectWindowExists(EntityId.None,
 			ScriptableObject.CreateInstance<DoCreateStateMachineScriptAsset>(),
 			"NewActionSO.cs",
 			(Texture2D)EditorGUIUtility.IconContent("cs Script Icon").image,
@@ -18,15 +18,15 @@ internal class ScriptTemplates
 
 	[MenuItem("Assets/Create/State Machines/Condition Script", false, 0)]
 	public static void CreateConditionScript() =>
-		ProjectWindowUtil.StartNameEditingIfProjectWindowExists(0,
+		ProjectWindowUtil.StartNameEditingIfProjectWindowExists(EntityId.None,
 			ScriptableObject.CreateInstance<DoCreateStateMachineScriptAsset>(),
 			"NewConditionSO.cs",
 			(Texture2D)EditorGUIUtility.IconContent("cs Script Icon").image,
 			$"{_path}/StateCondition.txt");
 
-	private class DoCreateStateMachineScriptAsset : EndNameEditAction
+	private class DoCreateStateMachineScriptAsset : AssetCreationEndAction
 	{
-		public override void Action(int instanceId, string pathName, string resourceFile)
+		public override void Action(EntityId entityId, string pathName, string resourceFile)
 		{
 			string text = File.ReadAllText(resourceFile);
 

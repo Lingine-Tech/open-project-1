@@ -132,7 +132,7 @@ public class ReplaceTool : EditorWindow
 	/// <param name="replaceObject">Prefab that will be instantiated in place of the objects to replace.</param>
 	internal static void ReplaceSelectedObjects(GameObject[] objectToReplace, GameObject replaceObject)
 	{
-		var newInstances = new int[objectToReplace.Length];
+		var newInstances = new EntityId[objectToReplace.Length];
 
 		for (int i = 0; i < objectToReplace.Length; i++)
 		{
@@ -142,7 +142,7 @@ public class ReplaceTool : EditorWindow
 
 			var sibling = go.transform.GetSiblingIndex();
 			var inst = (GameObject)PrefabUtility.InstantiatePrefab(replaceObject);
-			newInstances[i] = inst.GetInstanceID();
+			newInstances[i] = inst.GetEntityId();
 
 			inst.transform.position = go.transform.position;
 			inst.transform.rotation = go.transform.rotation;
@@ -158,7 +158,7 @@ public class ReplaceTool : EditorWindow
 			Undo.DestroyObjectImmediate(go);
 		}
 
-		Selection.instanceIDs = newInstances;
+		Selection.entityIds = newInstances;
 	}
 }
 

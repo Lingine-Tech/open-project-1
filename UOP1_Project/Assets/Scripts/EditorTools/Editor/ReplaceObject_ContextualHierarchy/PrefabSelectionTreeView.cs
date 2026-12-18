@@ -7,7 +7,7 @@ using Object = UnityEngine.Object;
 
 namespace UOP1.EditorTools.Replacer
 {
-	internal class PrefabSelectionTreeView : TreeView
+	internal class PrefabSelectionTreeView : TreeView<EntityId>
 	{
 		private static Texture2D prefabOnIcon = EditorGUIUtility.IconContent("Prefab On Icon").image as Texture2D;
 		private static Texture2D prefabVariantOnIcon = EditorGUIUtility.IconContent("PrefabVariant On Icon").image as Texture2D;
@@ -22,18 +22,18 @@ namespace UOP1.EditorTools.Replacer
 
 		public Action<GameObject> onSelectEntry;
 
-		private List<TreeViewItem> rows = new List<TreeViewItem>();
+		private List<TreeViewItem<EntityId>> rows = new List<TreeViewItem<EntityId>>();
 		private HashSet<string> paths = new HashSet<string>();
 
-		private Dictionary<int, RenderTexture> previewCache = new Dictionary<int, RenderTexture>();
-		private HashSet<int> renderableItems = new HashSet<int>();
+		private Dictionary<EntityId, RenderTexture> previewCache = new Dictionary<EntityId, RenderTexture>();
+		private HashSet<EntityId> renderableItems = new HashSet<EntityId>();
 
 		private GameObjectPreview itemPreview = new GameObjectPreview();
 		private GUIContent itemContent = new GUIContent();
 
-		private int selectedId;
+		private EntityId selectedId;
 
-		public PrefabSelectionTreeView(TreeViewState state) : base(state)
+		public PrefabSelectionTreeView(TreeViewState<EntityId> state) : base(state)
 		{
 			foldoutOverride = FoldoutOverride;
 			Reload();
@@ -56,12 +56,12 @@ namespace UOP1.EditorTools.Replacer
 				Object.DestroyImmediate(texture);
 		}
 
-		public bool IsRenderable(int id)
+		public bool IsRenderable(EntityId id)
 		{
 			return renderableItems.Contains(id);
 		}
 
-		private void CachePreview(int itemId)
+		private void CachePreview(EntityId itemId)
 		{
 			var copy = new RenderTexture(itemPreview.outputTexture);
 			var previous = RenderTexture.active;
@@ -70,14 +70,14 @@ namespace UOP1.EditorTools.Replacer
 			previewCache.Add(itemId, copy);
 		}
 
-		protected override bool CanMultiSelect(TreeViewItem item)
+		protected override bool CanMultiSelect(TreeViewItem<EntityId> item)
 		{
 			return false;
 		}
 
-		private bool IsPrefabAsset(int id, out GameObject prefab)
+		private bool IsPrefabAsset(EntityId id, out GameObject prefab)
 		{
-			var obj = EditorUtility.InstanceIDToObject(id);
+			var obj = EditorUtility.EntityIdToObject(id);
 
 			if (obj is GameObject go)
 			{
@@ -89,7 +89,7 @@ namespace UOP1.EditorTools.Replacer
 			return false;
 		}
 
-		protected override void DoubleClickedItem(int id)
+		protected override void DoubleClickedItem(EntityId id)
 		{
 			if (IsPrefabAsset(id, out var prefab))
 				onSelectEntry(prefab);
@@ -104,15 +104,15 @@ namespace UOP1.EditorTools.Replacer
 				DoubleClickedItem(selectedId);
 		}
 
-		protected override void SelectionChanged(IList<int> selectedIds)
+		protected override void SelectionChanged(IList<EntityId> selectedIds)
 		{
 			if (selectedIds.Count > 0)
 				selectedId = selectedIds[0];
 		}
 
-		protected override TreeViewItem BuildRoot()
+		protected override TreeViewItem<EntityId> BuildRoot()
 		{
-			var root = new TreeViewItem(0, -1);
+			var root = new TreeViewItem<EntityId>(EntityId.None, -1);
 			rows.Clear();
 			paths.Clear();
 
@@ -136,7 +136,7 @@ namespace UOP1.EditorTools.Replacer
 			return root;
 		}
 
-		protected override float GetCustomRowHeight(int row, TreeViewItem item)
+		protected override float GetCustomRowHeight(int row, TreeViewItem<EntityId> item)
 		{
 			// Hide folders during search
 			if (!IsPrefabAsset(item.id, out _) && hasSearch)
@@ -171,7 +171,7 @@ namespace UOP1.EditorTools.Replacer
 			{
 				if (rect.Contains(evt.mousePosition) && evt.type == EventType.MouseUp)
 				{
-					SetSelection(new List<int> { item.id });
+					SetSelection(new List<EntityId> { item.id });
 					SetFocus();
 				}
 			}
@@ -242,23 +242,23 @@ namespace UOP1.EditorTools.Replacer
 			{
 				var split = splits[i];
 
-				if (!paths.Contains(split))
+				var folderPath = string.Join("/", splits, 0, i + 1);
+				if (paths.Add(folderPath))
 				{
-					rows.Add(new TreeViewItem(split.GetHashCode(), i - 1, " " + split) { icon = folderIcon });
-					paths.Add(split);
+					rows.Add(new TreeViewItem<EntityId>(AssetDatabase.LoadMainAssetAtPath(folderPath).GetEntityId(), i - 1, " " + split) { icon = folderIcon });
 				}
 			}
 		}
 
 		private void AddPrefabItem(GameObject asset, int depth)
 		{
-			var id = asset.GetInstanceID();
+			var id = asset.GetEntityId();
 			var content = new GUIContent(EditorGUIUtility.ObjectContent(asset, asset.GetType()));
 
 			if (GameObjectPreview.HasRenderableParts(asset))
 				renderableItems.Add(id);
 
-			rows.Add(new TreeViewItem(id, depth, content.text)
+			rows.Add(new TreeViewItem<EntityId>(id, depth, content.text)
 			{
 				icon = content.image as Texture2D
 			});
